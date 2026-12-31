@@ -6,6 +6,18 @@
 <link rel="icon" type="image/png" href="favicon.png">
 <link rel="apple-touch-icon" href="favicon.png">
 <!--
+  v1.1.0 (2026-12-31) — fee rates are now admin-editable, no deploy needed for a price change.
+  - Fees tab has a "Kadar Yuran (Fee Rates)" panel: add, rename or delete rates and press Save Rates. The list is
+    stored in <ROOT>/config.feeOptions, so each app (academy and girls) keeps its own prices in its own namespace.
+    A rate is saved as its label ("RM130") and the amount is read back out of that label, so there is no second
+    number to keep in sync. Validation: RM + digits (or "Scholarship" = RM0); blanks and duplicates are dropped.
+  - The per-player fee dropdown, the report's total-paid figure, the receipt and the invoice all read the saved list
+    instead of the old hardcoded RM120 / RM80 pair — previously a rate outside those two silently counted as RM0 in
+    the report total. With no config yet the app still falls back to RM120 / RM80 / Scholarship.
+  - "Kenakan ke semua player" applies one rate to every active player of the selected group in a single batch write,
+    for the usual case of a new-year price rise. Only the player's current fee changes; saved monthly payment
+    records are untouched, so past months keep the amount that was actually charged.
+
   v1.0.0 (2026-12-31) — FIRST RELEASE of the SACFC U16 Girls fork.
   - Forked from the academy production app (index.html/parent.html) and re-pointed at this team. Features are inherited
     unchanged; only identity, data namespace and scope differ. The academy history below this entry belongs to the
@@ -157,7 +169,7 @@
   - "View Details (Table)" toggle — Excel-style table view
   - "By Age" view — players grouped by actual age from IC (tab currently hidden)
 -->
-<title>Player Management - SACFC U16 Girls v1.0.0</title>
+<title>Player Management - SACFC U16 Girls v1.1.0</title>
 <style>
 * { margin: 0; padding: 0; box-sizing: border-box; }
 :root {
@@ -321,7 +333,7 @@ html[data-theme="dark"] .theme-switch .knob { left: 30px; }
       <h2>Player Management System</h2>
     </div>
   </div>
-  <p style="color:var(--gray);font-size:12px;margin-bottom:20px;">Version 1.0.0 <span id="envBadge"></span></p>
+  <p style="color:var(--gray);font-size:12px;margin-bottom:20px;">Version 1.1.0 <span id="envBadge"></span></p>
 
   <div id="loginView">
     <h3>Admin Login</h3>
@@ -570,6 +582,23 @@ html[data-theme="dark"] .theme-switch .knob { left: 30px; }
       <button class="btn-secondary" onclick="copyPaymentListWhatsApp()">📋 Copy Payment List (WhatsApp)</button>
       <span id="copyPayStatus" style="color:var(--gray);font-size:12px;margin-left:6px;"></span>
       <p style="color:var(--gray);font-size:12px;margin:8px 0 0;">Salin senarai bayaran <b>SEMUA kumpulan</b> untuk bulan terpilih, disusun ikut umur (TAHUN) — yang dah bayar ada ✅, yang belum kosong. Paste terus kat group WhatsApp.</p>
+      <div id="feeRatesBox" style="margin:14px 0;padding:14px;border:1px solid var(--border);border-radius:8px;">
+        <h4 style="margin-bottom:4px;">Kadar Yuran (Fee Rates)</h4>
+        <p style="color:var(--gray);font-size:12px;margin-bottom:10px;">Senarai harga yang muncul kat dropdown player. Tambah, buang atau tukar nombor sendiri — tak perlu sentuh kod. Guna format <b>RM</b> + nombor (contoh RM130), atau <b>Scholarship</b> untuk RM0.</p>
+        <div id="feeRateRows"></div>
+        <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:10px;">
+          <button class="btn-secondary" onclick="addFeeRate()">+ Tambah kadar</button>
+          <button class="btn-success" onclick="saveFeeRates()">Save Rates</button>
+          <span id="feeRateStatus" style="color:var(--gray);font-size:12px;"></span>
+        </div>
+        <hr style="margin:16px 0;border:0;border-top:1px solid var(--border);">
+        <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
+          <select id="applyFeeRate" style="margin:0;"></select>
+          <button class="btn-primary" onclick="applyFeeRateToAll()">Kenakan ke semua player</button>
+          <span id="applyFeeStatus" style="color:var(--gray);font-size:12px;"></span>
+        </div>
+        <p style="color:var(--gray);font-size:12px;margin-top:6px;">Set yuran semua player aktif dalam kumpulan yang dipilih di atas sekali. Rekod bayaran bulan lama <b>tak berubah</b> — hanya yuran semasa player.</p>
+      </div>
       <div id="feeList"></div>
       <div id="feeSaveBar" class="hidden" style="margin-top:15px;">
         <button class="btn-success" onclick="saveFeePayments()">Save Payment Status</button>
@@ -666,6 +695,35 @@ let attendanceState = {};
 
 const AGE_GROUPS = ['U16'];
 
+// ---- Fee rates ----
+// The rate list is data, not code: admin edits it in Fees > Kadar Yuran and it is saved under
+// <ROOT>/config.feeOptions, so a price change next year needs no deploy. FEE_FALLBACK keeps the old
+// behaviour for a root that has never been configured. A rate is stored as its label ("RM130") and the
+// number is read back out of that label, so nothing has to be kept in sync.
+const FEE_FALLBACK = ['RM120', 'RM80', 'Scholarship'];
+let feeOptions = FEE_FALLBACK.slice();
+
+function feeValue(label) {
+  if (!label || label === 'Scholarship') return 0;
+  const n = parseInt(String(label).replace(/[^0-9]/g, ''), 10);
+  return isNaN(n) ? 0 : n;
+}
+
+function defaultFeeLabel() {
+  return feeOptions.find(o => o && o !== 'Scholarship') || 'RM120';
+}
+
+async function loadFeeOptions() {
+  try {
+    const doc = await db.collection(ROOT).doc('config').get();
+    const saved = doc.exists && Array.isArray(doc.data().feeOptions) ? doc.data().feeOptions.filter(Boolean) : [];
+    feeOptions = saved.length ? saved : FEE_FALLBACK.slice();
+  } catch (e) {
+    feeOptions = FEE_FALLBACK.slice();
+  }
+  return feeOptions;
+}
+
 // ---- Light / dark theme ----
 const THEME_KEY = 'sacaTheme';
 function storedTheme() { try { return localStorage.getItem(THEME_KEY); } catch (e) { return null; } }
@@ -701,7 +759,8 @@ if (window.matchMedia) window.matchMedia('(prefers-color-scheme: dark)').addEven
   if (s !== 'light' && s !== 'dark') applyTheme(e.matches ? 'dark' : 'light');
 });
 
-function init() {
+async function init() {
+  await loadFeeOptions();
   const badge = document.getElementById('envBadge');
   if (badge) {
     if (ENV === 'stg') {
@@ -824,6 +883,7 @@ async function adminLogin() {
     document.getElementById('loginView').classList.add('hidden');
     document.getElementById('adminView').classList.remove('hidden');
     syncTopActions();
+    await loadFeeOptions();
     loadAdminPlayers();
   } else {
     alert('Wrong password!');
@@ -875,6 +935,7 @@ function showAdminTab(tab) {
     if (reportMode === 'card') openAssessPanel('admin');
   } else if (tab === 'fees') {
     document.getElementById('adminFees').classList.remove('hidden');
+    renderFeeRates();
   } else if (tab === 'assessment') {
     document.getElementById('adminAssessment').classList.remove('hidden');
     loadRubricViewer();
@@ -952,9 +1013,7 @@ async function loadAdminPlayers() {
       </label>
       <select id="fee_${doc.id}" style="margin:0;" data-original="${player.fee || ''}" onchange="onFeeSelectChange('${doc.id}', this)">
         <option value="">- Select fee -</option>
-        <option value="RM120" ${player.fee === 'RM120' ? 'selected' : ''}>RM120</option>
-        <option value="RM80" ${player.fee === 'RM80' ? 'selected' : ''}>RM80</option>
-        <option value="Scholarship" ${player.fee === 'Scholarship' ? 'selected' : ''}>Scholarship</option>
+        ${feeOptions.map(o => `<option value="${esc(o)}" ${player.fee === o ? 'selected' : ''}>${esc(o)}</option>`).join('')}
       </select>
       <button class="btn-secondary" onclick="editPlayer('${group}', '${doc.id}')" style="margin:0 5px;font-size:12px;padding:6px 10px;">Edit</button>
       <button class="btn-success" onclick="savePlayerFee('${group}', '${doc.id}')" style="margin:0 5px;">Save</button>
@@ -1014,6 +1073,84 @@ async function savePlayerFee(group, playerId) {
   }
   await db.collection(ROOT).doc('players').collection(group).doc(playerId).update({ fee: fee });
   alert('Player fee saved!');
+}
+
+// ---- Fee rate editor (Fees tab) ----
+// The inputs are the working copy; feeOptions only changes on Save, so a half-typed list never reaches the dropdowns.
+function readFeeRateInputs() {
+  return [...document.querySelectorAll('.fee-rate-input')].map(i => i.value.trim()).filter(Boolean);
+}
+
+function renderFeeRates() {
+  const box = document.getElementById('feeRateRows');
+  if (!box) return;
+  box.innerHTML = '';
+  feeOptions.forEach((label, i) => {
+    const row = document.createElement('div');
+    row.style.cssText = 'display:flex;gap:8px;align-items:center;margin-bottom:6px;';
+    row.innerHTML = `<input type="text" class="fee-rate-input" value="${esc(label)}" placeholder="RM130" style="flex:0 0 180px;margin:0;">
+      <span style="color:var(--gray);font-size:12px;">${esc(label)} = RM${feeValue(label)}</span>
+      <button class="btn-danger" style="font-size:12px;padding:4px 10px;margin:0;" onclick="removeFeeRate(${i})">Buang</button>`;
+    box.appendChild(row);
+  });
+  const sel = document.getElementById('applyFeeRate');
+  if (sel) sel.innerHTML = feeOptions.map(o => `<option value="${esc(o)}">${esc(o)}</option>`).join('');
+}
+
+function addFeeRate() {
+  const cur = readFeeRateInputs();
+  cur.push('');
+  feeOptions = cur;
+  renderFeeRates();
+  const inputs = document.querySelectorAll('.fee-rate-input');
+  if (inputs.length) inputs[inputs.length - 1].focus();
+}
+
+function removeFeeRate(i) {
+  const cur = readFeeRateInputs();
+  cur.splice(i, 1);
+  feeOptions = cur.length ? cur : FEE_FALLBACK.slice();
+  renderFeeRates();
+}
+
+async function saveFeeRates() {
+  const list = readFeeRateInputs();
+  if (!list.length) {
+    alert('Sekurang-kurangnya satu kadar diperlukan.');
+    return;
+  }
+  const bad = list.filter(l => l !== 'Scholarship' && !/^RM\s?\d+(\.\d{1,2})?$/i.test(l));
+  if (bad.length) {
+    alert('Format tak sah: ' + bad.join(', ') + '\nGuna RM + nombor (contoh RM130) atau "Scholarship".');
+    return;
+  }
+  const uniq = [...new Set(list)];
+  await db.collection(ROOT).doc('config').set({ feeOptions: uniq }, { merge: true });
+  feeOptions = uniq;
+  renderFeeRates();
+  document.getElementById('feeRateStatus').textContent = 'Tersimpan — ' + uniq.join(', ');
+  loadAdminPlayers();
+}
+
+async function applyFeeRateToAll() {
+  const group = document.getElementById('feeAgeGroup').value;
+  const rate = document.getElementById('applyFeeRate').value;
+  if (!rate) return;
+  if (!confirm('Tukar yuran SEMUA player aktif ' + group + ' kepada ' + rate + '? Rekod bayaran bulan lama tidak berubah.')) return;
+
+  const snap = await db.collection(ROOT).doc('players').collection(group).where('active', '==', true).get();
+  const batch = db.batch();
+  let changed = 0;
+  snap.forEach(d => {
+    if ((d.data().fee || '') !== rate) { batch.update(d.ref, { fee: rate }); changed++; }
+  });
+  if (!changed) {
+    alert('Semua player ' + group + ' sudah pakai ' + rate + '.');
+    return;
+  }
+  await batch.commit();
+  document.getElementById('applyFeeStatus').textContent = changed + ' player → ' + rate;
+  loadAdminPlayers();
 }
 
 async function transferSelectedPlayers() {
@@ -3024,10 +3161,7 @@ async function generateReport() {
   
   let totalPaid = 0;
   players.forEach(p => {
-    if (p.fee === 'Scholarship' || payMap[p.id] === true) {
-      if (p.fee === 'RM120') totalPaid += 120;
-      else if (p.fee === 'RM80') totalPaid += 80;
-    }
+    if (p.fee === 'Scholarship' || payMap[p.id] === true) totalPaid += feeValue(p.fee);
   });
   
   reportRows = rows;
@@ -3207,7 +3341,7 @@ async function loadFeeList() {
     
     const nameSpan = `<span class="player-name" style="flex:1;min-width:150px;">${player.name} <small style="color:var(--gray);">(${isScholarship ? 'Scholarship' : (player.fee || 'fee not set')})</small></span>`;
     const receiptBtn = paid
-      ? `<button class="btn-secondary" style="font-size:12px;padding:6px 12px;white-space:nowrap;" onclick="generateReceipt('${doc.id}','${player.name.replace(/'/g, "\\'")}','${isScholarship ? 'RM0' : (player.fee || 'RM120')}','${group}','${month}','${year}')">Receipt</button>`
+      ? `<button class="btn-secondary" style="font-size:12px;padding:6px 12px;white-space:nowrap;" onclick="generateReceipt('${doc.id}','${player.name.replace(/'/g, "\\'")}','${isScholarship ? 'RM0' : (player.fee || defaultFeeLabel())}','${group}','${month}','${year}')">Receipt</button>`
       : `<span style="display:inline-block;width:72px;"></span>`;
     
     if (isScholarship) {
@@ -3315,7 +3449,7 @@ async function copyTextToClipboard(text) {
 
 function generateReceipt(playerId, playerName, feeLabel, group, month, year) {
   const cleanName = playerName.split('/')[0].trim();
-  const feeAmount = feeLabel === 'Scholarship' ? 0 : parseInt(feeLabel.replace('RM', '')) || 120;
+  const feeAmount = feeLabel === 'Scholarship' ? 0 : (feeValue(feeLabel) || feeValue(defaultFeeLabel()));
   const monthNames = ['','January','February','March','April','May','June','July','August','September','October','November','December'];
   const monthName = monthNames[parseInt(month)] || month;
   const today = new Date();
