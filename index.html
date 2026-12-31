@@ -6,11 +6,15 @@
 <link rel="icon" type="image/png" href="favicon.png">
 <link rel="apple-touch-icon" href="favicon.png">
 <!--
+  v1.4.1 (2027-01-01) - The combined report drops its per-group subtotal lines.
+  - Management reads the sheet by the Age Group column, so the gold summary line under each group was only
+    restating the rows above it. The grand total stays and every number is unchanged.
+
   v1.4.0 (2027-01-01) - One management report for the whole academy.
   - Reports > General Report: the age group picker now has "All groups (combined)". It builds ONE sheet for
     the chosen month with every active player of every category in a single table that carries an Age Group
-    column, a subtotal line after each group (players, present, absent, attendance %, collected) and one grand
-    total at the bottom — so management can read the whole academy in one file instead of one report per group.
+    column plus one grand total at the bottom — so management can read the whole academy in one file instead
+    of one report per group.
   - Excel and PDF both export the combined sheet the same way the screen shows it, saved as
     Report_ALL_academy_<year>-<month>_Management. Each group's figures are exactly what that group's own
     single-group report prints, so the academy-wide file and a coach's group report never disagree.
@@ -225,7 +229,7 @@
   - "View Details (Table)" toggle — Excel-style table view
   - "By Age" view — players grouped by actual age from IC (tab currently hidden)
 -->
-<title>Player Management - SACFC U16 Girls v1.4.0</title></title></title>
+<title>Player Management - SACFC U16 Girls v1.4.1</title>
 <style>
 * { margin: 0; padding: 0; box-sizing: border-box; }
 :root {
@@ -390,7 +394,7 @@ html[data-theme="dark"] .theme-switch .knob { left: 30px; }
       <h2>Player Management System</h2>
     </div>
   </div>
-  <p style="color:var(--gray);font-size:12px;margin-bottom:20px;">Version 1.4.0 <span id="envBadge"></span></p>
+  <p style="color:var(--gray);font-size:12px;margin-bottom:20px;">Version 1.4.1 <span id="envBadge"></span></p>
 
   <div id="loginView">
     <h3>Admin Login</h3>
@@ -3392,7 +3396,6 @@ async function generateReport() {
   const group = document.getElementById('reportAgeGroup').value;
   if (group === ALL_GROUPS_KEY) return generateCombinedReport(month, year);
   reportCombined = false;
-  reportGroupTotals = {};
   
   const playersSnap = await db.collection(ROOT).doc('players').collection(group).where('active', '==', true).get();
   const players = [];
@@ -3500,21 +3503,17 @@ async function generateCombinedReport(month, year) {
   paySnap.forEach(doc => { const d = doc.data(); pay[`${d.group}_${d.playerId}`] = d.paid; });
 
   const rows = [];
-  const totals = {};
   let collected = 0;
   for (const g of groups) {
     const snap = await db.collection(ROOT).doc('players').collection(g).where('active', '==', true).get();
     const players = [];
     snap.forEach(doc => players.push({ id: doc.id, ...doc.data() }));
     if (!players.length) continue;
-    let hadir = 0, tidak = 0, money = 0;
     players.forEach(p => {
       const r = att[`${g}_${p.id}`] || { hadir: 0, tidak: 0, absentDates: [] };
       const paid = p.fee === 'Scholarship' || pay[`${g}_${p.id}`] === true;
       const sessions = r.hadir + r.tidak;
-      hadir += r.hadir;
-      tidak += r.tidak;
-      if (paid) money += feeValue(p.fee);
+      if (paid) collected += feeValue(p.fee);
       rows.push({
         group: g,
         name: p.name,
@@ -3527,13 +3526,10 @@ async function generateCombinedReport(month, year) {
         absentCount: r.tidak
       });
     });
-    totals[g] = { players: players.length, hadir: hadir, tidak: tidak, money: money };
-    collected += money;
   }
   rows.sort((a, b) => groups.indexOf(a.group) - groups.indexOf(b.group) || String(a.name).localeCompare(String(b.name)));
 
   reportCombined = true;
-  reportGroupTotals = totals;
   reportRows = rows;
   reportMeta = { month: month, year: year, group: ALL_GROUPS_KEY };
   reportTotalPaid = collected;
@@ -3593,39 +3589,9 @@ function groupOrder(key) {
   return i === -1 ? 999 : i;
 }
 
-function subtotalRow(g) {
-  const t = reportGroupTotals[g] || { players: 0, hadir: 0, tidak: 0, money: 0 };
-  const sessions = t.hadir + t.tidak;
-  return {
-    subtotal: true,
-    group: g,
-    money: t.money,
-    name: `${t.players} player${t.players === 1 ? '' : 's'}`,
-    hadir: t.hadir,
-    tidak: t.tidak,
-    pct: sessions > 0 ? Math.round((t.hadir / sessions) * 100) : 0
-  };
-}
-
-// A subtotal line closes each group's block, so a 90-player sheet still reads group by group.
-function withGroupSubtotals(rows) {
-  if (!reportCombined) return rows;
-  const out = [];
-  let prev = null;
-  rows.forEach(r => {
-    if (prev !== null && r.group !== prev) out.push(subtotalRow(prev));
-    prev = r.group;
-    out.push(r);
-  });
-  if (prev !== null) out.push(subtotalRow(prev));
-  return out;
-}
 
 // Cells in column order for the spreadsheet and the PDF.
 function reportCells(r) {
-  if (r.subtotal) {
-    return [`${groupLabel(r.group)} total`, r.name, r.hadir, r.tidak, `${r.pct}%`, `RM${r.money}`, ''];
-  }
   const cells = [r.name, r.hadir, r.tidak, `${r.pct}%`, formatFeeText(r), r.absentDates];
   return reportCombined ? [groupLabel(r.group)].concat(cells) : cells;
 }
@@ -3644,7 +3610,6 @@ let reportMeta = null;
 let reportTotalPaid = 0;
 let reportAudience = 'parents';
 let reportCombined = false;
-let reportGroupTotals = {};
 
 function setReportAudience(a) {
   if (a === 'parents' && reportCombined) {
@@ -3692,7 +3657,7 @@ function formatFeeText(r) {
 function renderReportTable() {
   const cols = reportCols();
   const headers = reportHeaders();
-  const rows = withGroupSubtotals(getSortedReportRows());
+  const rows = getSortedReportRows();
   
   const arrows = cols.map((c, i) => reportSort.col === i ? (reportSort.dir === 1 ? ' ▲' : ' ▼') : '');
   let html = reportHeader;
@@ -3701,12 +3666,6 @@ function renderReportTable() {
     '</tr>';
   
   rows.forEach(r => {
-    if (r.subtotal) {
-      html += `<tr style="background:rgba(255,199,44,.10);">
-        <td colspan="${cols.length}" style="color:var(--gold);font-weight:bold;">${groupLabel(r.group)} — ${r.name} · ${r.hadir} present · ${r.tidak} absent · ${r.pct}% attendance · RM${r.money} collected</td>
-      </tr>`;
-      return;
-    }
     const tds = [
       `<td>${r.name}</td>`,
       `<td>${r.hadir}</td>`,
@@ -3739,7 +3698,7 @@ function exportReportExcel() {
     [`Report ${m.month}/${m.year} - ${reportTitle(m)}${mgmt ? ' (Management)' : ''}`],
     [],
     headers,
-    ...withGroupSubtotals(getSortedReportRows()).map(reportCells)
+    ...getSortedReportRows().map(reportCells)
   ];
   if (mgmt) {
     const totalRow = new Array(headers.length).fill('');
@@ -3762,7 +3721,7 @@ function exportReportPDF() {
   doc.setFontSize(14);
   doc.text(`SACFC U16 Girls - Report ${m.month}/${m.year} - ${reportTitle(m)}${mgmt ? ' (Management)' : ''}`, 40, 40);
   const headers = reportHeaders();
-  const body = withGroupSubtotals(getSortedReportRows()).map(reportCells);
+  const body = getSortedReportRows().map(reportCells);
   const config = {
     head: [headers],
     body: body,
