@@ -6,6 +6,20 @@
 <link rel="icon" type="image/png" href="favicon.png">
 <link rel="apple-touch-icon" href="favicon.png">
 <!--
+  v1.4.0 (2027-01-01) - One management report for the whole academy.
+  - Reports > General Report: the age group picker now has "All groups (combined)". It builds ONE sheet for
+    the chosen month with every active player of every category in a single table that carries an Age Group
+    column, a subtotal line after each group (players, present, absent, attendance %, collected) and one grand
+    total at the bottom — so management can read the whole academy in one file instead of one report per group.
+  - Excel and PDF both export the combined sheet the same way the screen shows it, saved as
+    Report_ALL_academy_<year>-<month>_Management. Each group's figures are exactly what that group's own
+    single-group report prints, so the academy-wide file and a coach's group report never disagree.
+  - Combined is a management document only: the Parents / Coach button is disabled while "All groups" is
+    selected, because one sheet would list every family's child together. Pick a single age group for that.
+  - Sorting still works on every column; sorting a column orders the players inside each group, while the Age
+    Group header reorders the groups themselves. Group order follows the list in Settings.
+  - Nothing about the per-group report changed: same columns, same numbers, same file names.
+
   v1.3.2 (2026-12-31) - The last Malay sentences in the app are gone.
   - Fees tab: the note under "Copy Payment List (WhatsApp)" and the status lines that button prints
     (building, nothing chosen, copied, blocked, error) are English now.
@@ -211,7 +225,7 @@
   - "View Details (Table)" toggle — Excel-style table view
   - "By Age" view — players grouped by actual age from IC (tab currently hidden)
 -->
-<title>Player Management - SACFC U16 Girls v1.3.2</title></title>
+<title>Player Management - SACFC U16 Girls v1.4.0</title></title></title>
 <style>
 * { margin: 0; padding: 0; box-sizing: border-box; }
 :root {
@@ -293,6 +307,7 @@ tr:hover td { background: var(--tint-gold); }
 .audience-row span { font-size: 13px; color: var(--gray); }
 .aud-btn { padding: 8px 14px; font-size: 13px; background: var(--dark-2); color: var(--gray-light); border: 1px solid var(--line-2); border-radius: 4px; cursor: pointer; font-weight: 600; }
 .aud-btn.active { background: var(--gold); color: var(--on-gold); border-color: var(--gold); }
+.aud-btn:disabled { opacity: .45; cursor: not-allowed; }
 .site-footer { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; border-top: 1px solid var(--line-faint); padding-top: 22px; margin-top: 25px; font-size: 0.78rem; color: var(--gray); }
 .site-footer .gold { color: var(--gold-ink); }
 .tabs { display: flex; gap: 5px; row-gap: 8px; flex-wrap: wrap; margin-bottom: 20px; }
@@ -375,7 +390,7 @@ html[data-theme="dark"] .theme-switch .knob { left: 30px; }
       <h2>Player Management System</h2>
     </div>
   </div>
-  <p style="color:var(--gray);font-size:12px;margin-bottom:20px;">Version 1.3.2 <span id="envBadge"></span></p>
+  <p style="color:var(--gray);font-size:12px;margin-bottom:20px;">Version 1.4.0 <span id="envBadge"></span></p>
 
   <div id="loginView">
     <h3>Admin Login</h3>
@@ -526,6 +541,7 @@ html[data-theme="dark"] .theme-switch .knob { left: 30px; }
         <select id="reportYear"></select>
         <select id="reportAgeGroup">
           <option value="U16">U16</option>
+          <option value="__ALL__">All groups (combined)</option>
         </select>
         <button class="btn-primary" onclick="generateReport()">Generate Report</button>
         <div id="reportExportBar" class="hidden" style="margin-top:15px;">
@@ -533,6 +549,8 @@ html[data-theme="dark"] .theme-switch .knob { left: 30px; }
             <span>Report for:</span>
             <button class="aud-btn active" id="audBtnParents" onclick="setReportAudience('parents')">Parents / Coach</button>
             <button class="aud-btn" id="audBtnManagement" onclick="setReportAudience('management')">Management</button>
+            <span id="audHint" class="hidden" style="color:var(--gold);">One combined sheet lists every family in the academy, so it is a management
+              document. Choose a single age group for the parents / coach version.</span>
           </div>
           <button class="btn-success" onclick="exportReportExcel()">Export to Excel (.xlsx)</button>
           <button class="btn-primary" onclick="exportReportPDF()">Export to PDF</button>
@@ -790,6 +808,9 @@ let attendanceState = {};
 const DEFAULT_GROUPS = [{ key: 'U16', label: 'U16' }];
 const GROUP_SELECTS = ['coachAgeGroupSelect', 'adminAgeGroup', 'transferTargetGroup', 'adminAttAgeGroup',
   'reportAgeGroup', 'assessGroup', 'feeAgeGroup', 'feeRateGroup', 'resetGroupPicker'];
+// The Reports picker also offers 'every group in one sheet'. This is that value: isGroupKey() can never
+// produce it (it needs a leading letter), so no real category can ever collide with it.
+const ALL_GROUPS_KEY = '__ALL__';
 let groupList = DEFAULT_GROUPS.map(g => ({ ...g }));
 let AGE_GROUPS = groupList.map(g => g.key);
 
@@ -846,8 +867,10 @@ function renderGroupPickers() {
     const sel = document.getElementById(id);
     if (!sel) continue;
     const keep = sel.value;
-    sel.innerHTML = groupList.map(g => `<option value="${esc(g.key)}">${esc(g.label)}</option>`).join('');
-    if (groupList.some(g => g.key === keep)) sel.value = keep;
+    const combined = id === 'reportAgeGroup';
+    sel.innerHTML = groupList.map(g => `<option value="${esc(g.key)}">${esc(g.label)}</option>`).join('') +
+      (combined ? `<option value="${ALL_GROUPS_KEY}">All groups (combined)</option>` : '');
+    if (groupList.some(g => g.key === keep) || (combined && keep === ALL_GROUPS_KEY)) sel.value = keep;
   }
   renderGroupRows();
 }
@@ -3367,6 +3390,9 @@ async function generateReport() {
   const month = document.getElementById('reportMonth').value;
   const year = document.getElementById('reportYear').value;
   const group = document.getElementById('reportAgeGroup').value;
+  if (group === ALL_GROUPS_KEY) return generateCombinedReport(month, year);
+  reportCombined = false;
+  reportGroupTotals = {};
   
   const playersSnap = await db.collection(ROOT).doc('players').collection(group).where('active', '==', true).get();
   const players = [];
@@ -3437,7 +3463,178 @@ async function generateReport() {
   reportHeader = `<h4>Report ${month}/${year} - ${groupLabel(group)}</h4>`;
   reportSort = { col: -1, dir: 1 };
   document.getElementById('reportExportBar').classList.remove('hidden');
+  updateAudienceBar();
   setReportAudience('parents');
+}
+
+// ---- Combined report: the whole academy for one month in one sheet ----
+// Built as the union of the per-group reports on purpose — a group's numbers here are identical to what
+// that group's own report prints, so the management file and a coach's sheet can never disagree. Attendance
+// and payments are read with two cross-group queries (single-field filters only, so no composite index is
+// needed) and bucketed by the 'group' field each record carries; the player list still comes from each
+// group's own active players, which is what decides who appears.
+async function generateCombinedReport(month, year) {
+  const monthKey = `${year}-${month}`;
+  const groups = groupList.map(g => g.key);
+  const [attSnap, paySnap] = await Promise.all([
+    db.collection(ROOT).doc('attendanceRecords').collection('records')
+      .where('date', '>=', `${monthKey}-01`)
+      .where('date', '<=', `${monthKey}-31`).get(),
+    db.collection(ROOT).doc('feePayments').collection('records')
+      .where('month', '==', monthKey).get()
+  ]);
+  const att = {};
+  attSnap.forEach(doc => {
+    const d = doc.data();
+    const k = `${d.group}_${d.playerId}`;
+    const r = att[k] || (att[k] = { hadir: 0, tidak: 0, absentDates: [] });
+    if (d.date.startsWith(monthKey)) {
+      if (d.status === 'hadir') r.hadir++;
+      else {
+        r.tidak++;
+        if (!r.absentDates.includes(d.date)) r.absentDates.push(d.date);
+      }
+    }
+  });
+  const pay = {};
+  paySnap.forEach(doc => { const d = doc.data(); pay[`${d.group}_${d.playerId}`] = d.paid; });
+
+  const rows = [];
+  const totals = {};
+  let collected = 0;
+  for (const g of groups) {
+    const snap = await db.collection(ROOT).doc('players').collection(g).where('active', '==', true).get();
+    const players = [];
+    snap.forEach(doc => players.push({ id: doc.id, ...doc.data() }));
+    if (!players.length) continue;
+    let hadir = 0, tidak = 0, money = 0;
+    players.forEach(p => {
+      const r = att[`${g}_${p.id}`] || { hadir: 0, tidak: 0, absentDates: [] };
+      const paid = p.fee === 'Scholarship' || pay[`${g}_${p.id}`] === true;
+      const sessions = r.hadir + r.tidak;
+      hadir += r.hadir;
+      tidak += r.tidak;
+      if (paid) money += feeValue(p.fee);
+      rows.push({
+        group: g,
+        name: p.name,
+        hadir: r.hadir,
+        tidak: r.tidak,
+        pct: sessions > 0 ? Math.round((r.hadir / sessions) * 100) : 0,
+        paidNum: paid ? 1 : 0,
+        fee: p.fee || '',
+        absentDates: r.absentDates.slice().sort().join(', '),
+        absentCount: r.tidak
+      });
+    });
+    totals[g] = { players: players.length, hadir: hadir, tidak: tidak, money: money };
+    collected += money;
+  }
+  rows.sort((a, b) => groups.indexOf(a.group) - groups.indexOf(b.group) || String(a.name).localeCompare(String(b.name)));
+
+  reportCombined = true;
+  reportGroupTotals = totals;
+  reportRows = rows;
+  reportMeta = { month: month, year: year, group: ALL_GROUPS_KEY };
+  reportTotalPaid = collected;
+  reportHeader = `<h4>Report ${month}/${year} - All age groups (${rows.length} players)</h4>`;
+  reportSort = { col: -1, dir: 1 };
+  document.getElementById('reportExportBar').classList.remove('hidden');
+  updateAudienceBar();
+  setReportAudience('management');
+}
+
+// One source for the column set, so the on-screen table, the spreadsheet and the PDF cannot drift apart.
+function reportCols() {
+  return reportCombined
+    ? ['group', 'name', 'hadir', 'tidak', 'pct', 'paidNum', 'absentCount']
+    : ['name', 'hadir', 'tidak', 'pct', 'paidNum', 'absentCount'];
+}
+
+function reportHeaders() {
+  return reportCombined
+    ? ['Age Group', 'Name', 'Present', 'Absent', 'Attendance %', 'Fee Status', 'Absent Dates']
+    : ['Name', 'Present', 'Absent', 'Attendance %', 'Fee Status', 'Absent Dates'];
+}
+
+function reportTitle(m) {
+  return m.group === ALL_GROUPS_KEY ? 'All age groups' : groupLabel(m.group);
+}
+
+function reportFileName(m) {
+  const stem = m.group === ALL_GROUPS_KEY
+    ? `ALL_academy_${m.year}-${m.month}`
+    : `${m.group}_${m.year}-${m.month}`;
+  return `Report_${stem}${reportAudience === 'management' ? '_Management' : ''}`;
+}
+
+function reportPdfColumns() {
+  if (!reportCombined) return {
+    0: { cellWidth: 130 },
+    1: { cellWidth: 55, halign: 'center' },
+    2: { cellWidth: 55, halign: 'center' },
+    3: { cellWidth: 80, halign: 'center' },
+    4: { cellWidth: 130 }
+  };
+  return {
+    0: { cellWidth: 70 },
+    1: { cellWidth: 120 },
+    2: { cellWidth: 48, halign: 'center' },
+    3: { cellWidth: 48, halign: 'center' },
+    4: { cellWidth: 62, halign: 'center' },
+    5: { cellWidth: 100 },
+    6: { cellWidth: 'auto' }
+  };
+}
+
+// Groups always appear in the admin's own Settings order, never alphabetically.
+function groupOrder(key) {
+  const i = groupList.findIndex(g => g.key === key);
+  return i === -1 ? 999 : i;
+}
+
+function subtotalRow(g) {
+  const t = reportGroupTotals[g] || { players: 0, hadir: 0, tidak: 0, money: 0 };
+  const sessions = t.hadir + t.tidak;
+  return {
+    subtotal: true,
+    group: g,
+    money: t.money,
+    name: `${t.players} player${t.players === 1 ? '' : 's'}`,
+    hadir: t.hadir,
+    tidak: t.tidak,
+    pct: sessions > 0 ? Math.round((t.hadir / sessions) * 100) : 0
+  };
+}
+
+// A subtotal line closes each group's block, so a 90-player sheet still reads group by group.
+function withGroupSubtotals(rows) {
+  if (!reportCombined) return rows;
+  const out = [];
+  let prev = null;
+  rows.forEach(r => {
+    if (prev !== null && r.group !== prev) out.push(subtotalRow(prev));
+    prev = r.group;
+    out.push(r);
+  });
+  if (prev !== null) out.push(subtotalRow(prev));
+  return out;
+}
+
+// Cells in column order for the spreadsheet and the PDF.
+function reportCells(r) {
+  if (r.subtotal) {
+    return [`${groupLabel(r.group)} total`, r.name, r.hadir, r.tidak, `${r.pct}%`, `RM${r.money}`, ''];
+  }
+  const cells = [r.name, r.hadir, r.tidak, `${r.pct}%`, formatFeeText(r), r.absentDates];
+  return reportCombined ? [groupLabel(r.group)].concat(cells) : cells;
+}
+
+function updateAudienceBar() {
+  const hint = document.getElementById('audHint');
+  if (hint) hint.classList.toggle('hidden', !reportCombined);
+  const parentsBtn = document.getElementById('audBtnParents');
+  if (parentsBtn) parentsBtn.disabled = reportCombined;
 }
 
 let reportRows = [];
@@ -3446,8 +3643,14 @@ let reportSort = { col: -1, dir: 1 };
 let reportMeta = null;
 let reportTotalPaid = 0;
 let reportAudience = 'parents';
+let reportCombined = false;
+let reportGroupTotals = {};
 
 function setReportAudience(a) {
+  if (a === 'parents' && reportCombined) {
+    updateAudienceBar();
+    return;
+  }
   reportAudience = a;
   document.getElementById('audBtnParents').classList.toggle('active', a === 'parents');
   document.getElementById('audBtnManagement').classList.toggle('active', a === 'management');
@@ -3455,16 +3658,19 @@ function setReportAudience(a) {
 }
 
 function getSortedReportRows() {
-  const cols = ['name', 'hadir', 'tidak', 'pct', 'paidNum', 'absentCount'];
   const rows = [...reportRows];
-  if (reportSort.col >= 0) {
-    const key = cols[reportSort.col];
-    rows.sort((a, b) => {
-      const va = a[key], vb = b[key];
-      if (typeof va === 'number') return (va - vb) * reportSort.dir;
-      return String(va).localeCompare(String(vb)) * reportSort.dir;
-    });
-  }
+  if (reportSort.col < 0) return rows;
+  const key = reportCols()[reportSort.col];
+  const byKey = (a, b) => {
+    if (key === 'group') return (groupOrder(a.group) - groupOrder(b.group)) * reportSort.dir;
+    const va = a[key], vb = b[key];
+    if (typeof va === 'number' && typeof vb === 'number') return (va - vb) * reportSort.dir;
+    return String(va).localeCompare(String(vb)) * reportSort.dir;
+  };
+  // clicking a column sorts INSIDE each group; only the Age Group header reorders the groups themselves
+  rows.sort(reportCombined && key !== 'group'
+    ? (a, b) => (groupOrder(a.group) - groupOrder(b.group)) || byKey(a, b)
+    : byKey);
   return rows;
 }
 
@@ -3484,9 +3690,9 @@ function formatFeeText(r) {
 }
 
 function renderReportTable() {
-  const cols = ['name', 'hadir', 'tidak', 'pct', 'paidNum', 'absentCount'];
-  const headers = ['Name', 'Present', 'Absent', 'Attendance %', 'Fee Status', 'Absent Dates'];
-  const rows = getSortedReportRows();
+  const cols = reportCols();
+  const headers = reportHeaders();
+  const rows = withGroupSubtotals(getSortedReportRows());
   
   const arrows = cols.map((c, i) => reportSort.col === i ? (reportSort.dir === 1 ? ' ▲' : ' ▼') : '');
   let html = reportHeader;
@@ -3495,19 +3701,27 @@ function renderReportTable() {
     '</tr>';
   
   rows.forEach(r => {
-    html += `<tr>
-      <td>${r.name}</td>
-      <td>${r.hadir}</td>
-      <td class="absent">${r.tidak}</td>
-      <td>${r.pct}%</td>
-      <td style="color:${r.paidNum ? 'var(--green)' : 'var(--red-bright)'};">${formatFeeText(r)}</td>
-      <td class="absent">${r.absentDates}</td>
-    </tr>`;
+    if (r.subtotal) {
+      html += `<tr style="background:rgba(255,199,44,.10);">
+        <td colspan="${cols.length}" style="color:var(--gold);font-weight:bold;">${groupLabel(r.group)} — ${r.name} · ${r.hadir} present · ${r.tidak} absent · ${r.pct}% attendance · RM${r.money} collected</td>
+      </tr>`;
+      return;
+    }
+    const tds = [
+      `<td>${r.name}</td>`,
+      `<td>${r.hadir}</td>`,
+      `<td class="absent">${r.tidak}</td>`,
+      `<td>${r.pct}%</td>`,
+      `<td style="color:${r.paidNum ? 'var(--green)' : 'var(--red-bright)'};">${formatFeeText(r)}</td>`,
+      `<td class="absent">${r.absentDates}</td>`
+    ];
+    if (reportCombined) tds.unshift(`<td>${groupLabel(r.group)}</td>`);
+    html += '<tr>' + tds.join('') + '</tr>';
   });
 
   if (reportAudience === 'management') {
     html += `<tr style="font-weight:bold;border-top:2px solid var(--gold);">
-      <td colspan="4" style="text-align:right;">Total Collected (Paid)</td>
+      <td colspan="${cols.length - 2}" style="text-align:right;">${reportCombined ? 'Total Collected (All Groups, Paid)' : 'Total Collected (Paid)'}</td>
       <td style="color:var(--green);">RM${reportTotalPaid}</td>
       <td></td>
     </tr>`;
@@ -3520,21 +3734,24 @@ function renderReportTable() {
 function exportReportExcel() {
   const m = reportMeta;
   const mgmt = reportAudience === 'management';
-  const headers = ['Name', 'Present', 'Absent', 'Attendance %', 'Fee Status', 'Absent Dates'];
+  const headers = reportHeaders();
   const data = [
-    [`Report ${m.month}/${m.year} - ${m.group}${mgmt ? ' (Management)' : ''}`],
+    [`Report ${m.month}/${m.year} - ${reportTitle(m)}${mgmt ? ' (Management)' : ''}`],
     [],
     headers,
-    ...getSortedReportRows().map(r => [r.name, r.hadir, r.tidak, `${r.pct}%`, formatFeeText(r), r.absentDates])
+    ...withGroupSubtotals(getSortedReportRows()).map(reportCells)
   ];
   if (mgmt) {
-    data.push([], ['Total Collected (Paid)', '', '', '', `RM${reportTotalPaid}`, '']);
+    const totalRow = new Array(headers.length).fill('');
+    totalRow[headers.indexOf('Name')] = 'Total Collected (Paid)';
+    totalRow[headers.indexOf('Fee Status')] = `RM${reportTotalPaid}`;
+    data.push([], totalRow);
   }
   const ws = XLSX.utils.aoa_to_sheet(data);
-  ws['!cols'] = [{ wch: 25 }, { wch: 9 }, { wch: 9 }, { wch: 14 }, { wch: 24 }, { wch: 40 }];
+  ws['!cols'] = (reportCombined ? [{ wch: 14 }] : []).concat([{ wch: 25 }, { wch: 9 }, { wch: 9 }, { wch: 14 }, { wch: 24 }, { wch: 40 }]);
   const wb = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb, ws, 'Report');
-  XLSX.writeFile(wb, `Report_${m.group}_${m.year}-${m.month}${mgmt ? '_Management' : ''}.xlsx`);
+  XLSX.writeFile(wb, reportFileName(m) + '.xlsx');
 }
 
 function exportReportPDF() {
@@ -3543,29 +3760,26 @@ function exportReportPDF() {
   const { jsPDF } = window.jspdf;
   const doc = new jsPDF({ orientation: 'landscape', unit: 'pt', format: 'a4' });
   doc.setFontSize(14);
-  doc.text(`SACFC U16 Girls - Report ${m.month}/${m.year} - ${m.group}${mgmt ? ' (Management)' : ''}`, 40, 40);
-  const headers = ['Name', 'Present', 'Absent', 'Attendance %', 'Fee Status', 'Absent Dates'];
-  const body = getSortedReportRows().map(r => [r.name, r.hadir, r.tidak, `${r.pct}%`, formatFeeText(r), r.absentDates]);
+  doc.text(`SACFC U16 Girls - Report ${m.month}/${m.year} - ${reportTitle(m)}${mgmt ? ' (Management)' : ''}`, 40, 40);
+  const headers = reportHeaders();
+  const body = withGroupSubtotals(getSortedReportRows()).map(reportCells);
   const config = {
     head: [headers],
     body: body,
     startY: 60,
     styles: { fontSize: 9, cellPadding: 4 },
     headStyles: { fillColor: [41, 128, 185], textColor: 255 },
-    columnStyles: {
-      0: { cellWidth: 130 },
-      1: { cellWidth: 55, halign: 'center' },
-      2: { cellWidth: 55, halign: 'center' },
-      3: { cellWidth: 80, halign: 'center' },
-      4: { cellWidth: 130 }
-    }
+    columnStyles: reportPdfColumns()
   };
   if (mgmt) {
-    config.foot = [[{ content: 'Total Collected (Paid)', colSpan: 4, styles: { halign: 'right' } }, { content: `RM${reportTotalPaid}`, styles: { halign: 'right' } }, '']];
+    const amountCol = headers.indexOf('Fee Status');
+    config.foot = [[{ content: 'Total Collected (Paid)', colSpan: amountCol, styles: { halign: 'right' } },
+      { content: `RM${reportTotalPaid}`, styles: { halign: 'right' } },
+      ...new Array(headers.length - amountCol - 1).fill('')]];
     config.footStyles = { fillColor: [28, 28, 28], textColor: [255, 199, 44], fontStyle: 'bold' };
   }
   doc.autoTable(config);
-  doc.save(`Report_${m.group}_${m.year}-${m.month}${mgmt ? '_Management' : ''}.pdf`);
+  doc.save(reportFileName(m) + '.pdf');
 }
 
 let feeState = {};
