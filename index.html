@@ -6,6 +6,20 @@
 <link rel="icon" type="image/png" href="favicon.png">
 <link rel="apple-touch-icon" href="favicon.png">
 <!--
+  v1.2.0 (2026-12-31) - age categories are now admin-manageable, no deploy needed to add a new one.
+  - Players tab has a "Kumpulan (Age Groups)" panel: add a group, rename it, or remove one, then press Save
+    Groups. The list is stored in <ROOT>/config.groups as [{key,label}] and every picker in the app (Players,
+    Transfer, Attendance, Reports, Assessment, Fees, coach login), the coach register, the By Age table, the
+    reports and the report cards render from it. parent.html reads the same list, so a new category is live for
+    parents the moment it is saved.
+  - A group has two parts: the NAME is free text and can change any time; the CODE is the Firestore collection
+    ID and part of every attendance/assessment/payment document ID, so it is fixed once created and shown
+    read-only. Codes are auto-derived from the name (U18 Girls -> U18G) and validated to letters/digits only.
+  - A group that still has players, attendance, assessments or payment records cannot be deleted - the app
+    counts them first and says what is blocking it, because those records would otherwise have nowhere to be
+    shown. Transfer the players out first.
+  - With no config yet the app falls back to the list it shipped with, so a failed read never empties the app.
+
   v1.1.0 (2026-12-31) — fee rates are now admin-editable, no deploy needed for a price change.
   - Fees tab has a "Kadar Yuran (Fee Rates)" panel: add, rename or delete rates and press Save Rates. The list is
     stored in <ROOT>/config.feeOptions, so each app (academy and girls) keeps its own prices in its own namespace.
@@ -169,7 +183,7 @@
   - "View Details (Table)" toggle — Excel-style table view
   - "By Age" view — players grouped by actual age from IC (tab currently hidden)
 -->
-<title>Player Management - SACFC U16 Girls v1.1.0</title>
+<title>Player Management - SACFC U16 Girls v1.2.0</title>
 <style>
 * { margin: 0; padding: 0; box-sizing: border-box; }
 :root {
@@ -333,7 +347,7 @@ html[data-theme="dark"] .theme-switch .knob { left: 30px; }
       <h2>Player Management System</h2>
     </div>
   </div>
-  <p style="color:var(--gray);font-size:12px;margin-bottom:20px;">Version 1.1.0 <span id="envBadge"></span></p>
+  <p style="color:var(--gray);font-size:12px;margin-bottom:20px;">Version 1.2.0 <span id="envBadge"></span></p>
 
   <div id="loginView">
     <h3>Admin Login</h3>
@@ -436,6 +450,23 @@ html[data-theme="dark"] .theme-switch .knob { left: 30px; }
         <button class="btn-primary" onclick="transferSelectedPlayers()">Transfer Selected Players</button>
       </div>
 
+      <div id="groupBox" style="margin:18px 0;padding:14px;border:1px solid var(--border);border-radius:8px;">
+        <h4 style="margin-bottom:4px;">Kumpulan (Age Groups)</h4>
+        <p style="color:var(--gray);font-size:12px;margin-bottom:10px;">Tambah, buang atau tukar nama kumpulan sendiri — tak perlu sentuh kod. <b>Nama</b> = yang semua orang nampak. <b>Kod</b> = nama fail dalam rekod, jadi dia tak boleh ditukar bila dah ada data.</p>
+        <div style="display:flex;gap:8px;align-items:center;margin-bottom:4px;color:var(--gray);font-size:11px;letter-spacing:.5px;">
+          <span style="flex:1;min-width:150px;">NAMA KUMPULAN</span><span style="flex:0 0 90px;text-align:center;">KOD</span><span style="width:64px;"></span>
+        </div>
+        <div id="groupRows"></div>
+        <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:10px;">
+          <input type="text" id="newGroupLabel" placeholder="Nama kumpulan baru, contoh U18 Girls" maxlength="24" style="flex:1;min-width:200px;margin:0;">
+          <button class="btn-secondary" onclick="addGroup()">+ Tambah</button>
+        </div>
+        <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:10px;">
+          <button class="btn-success" onclick="saveGroups()">Save Groups</button>
+          <span id="groupStatus" style="color:var(--gray);font-size:12px;"></span>
+        </div>
+        <p style="color:var(--gray);font-size:12px;margin-top:8px;">Kumpulan yang masih ada player, kehadiran, penilaian atau bayaran <b>tak boleh dibuang</b> — rekod itu akan hilang dari paparan. Pindahkan player dulu guna <b>Transfer Selected Players</b>.</p>
+      </div>
       <hr style="margin:20px 0;">
       <button class="btn-danger" onclick="resetAgeGroupData()">Reset <span id="resetGroupLabel">U8</span> Player List</button>
       <p style="color:var(--gray);font-size:12px;margin-top:5px;">Removes all players in the selected age group. Requires admin password.</p>
@@ -693,7 +724,76 @@ let isAdmin = false;
 let currentCoach = null;
 let attendanceState = {};
 
-const AGE_GROUPS = ['U16'];
+// ---- Age groups ----
+// The group list is data, not code: admin manages it in Players > Kumpulan (Age Groups) and it is saved
+// under <ROOT>/config.groups as [{key,label}], so a brand new category needs no deploy. 'key' is the
+// Firestore collection ID and part of every attendance/assessment/fee document ID, so it can never be
+// renamed once the group has records — 'label' is free text and is what every picker, table, report and
+// report card shows. DEFAULT_GROUPS keeps the app working on a root that was never configured.
+const DEFAULT_GROUPS = [{ key: 'U16', label: 'U16' }];
+const GROUP_SELECTS = ['coachAgeGroupSelect', 'adminAgeGroup', 'transferTargetGroup', 'adminAttAgeGroup',
+  'reportAgeGroup', 'assessGroup', 'feeAgeGroup'];
+let groupList = DEFAULT_GROUPS.map(g => ({ ...g }));
+let AGE_GROUPS = groupList.map(g => g.key);
+
+function groupLabel(key) {
+  const hit = groupList.find(g => g.key === key);
+  return hit ? hit.label : (key || '');
+}
+
+// A key has to survive being pasted into a document ID: starts with a letter, uppercase, letters/digits only.
+function isGroupKey(k) { return /^[A-Z][A-Z0-9]{1,7}$/.test(k); }
+
+// "U18 Girls" -> U18G, "U16 Boys" -> U16B, "AKADEMI" -> AKADEMI: the first word is the base and each word
+// after it contributes one letter, so the code stays short enough to sit inside a document ID readably.
+function keyFromLabel(label) {
+  const words = String(label).trim().toUpperCase().split(/[^A-Z0-9]+/).filter(Boolean);
+  if (!words.length) return '';
+  const k = words[0].slice(0, 8) + words.slice(1).map(w => w[0]).join('').slice(0, 2);
+  return isGroupKey(k) ? k : '';
+}
+
+function setGroups(list) {
+  groupList = list;
+  AGE_GROUPS = list.map(g => g.key);
+  renderGroupPickers();
+}
+
+// Anything that fails validation is dropped rather than trusted, so a hand-edited config can never
+// hand the app a group the pickers cannot render.
+function cleanGroups(raw) {
+  if (!Array.isArray(raw)) return null;
+  const out = [];
+  for (const g of raw) {
+    if (!g || typeof g !== 'object') continue;
+    const key = String(g.key || '').trim().toUpperCase();
+    const label = String(g.label || '').trim().slice(0, 24);
+    if (!isGroupKey(key) || !label || out.some(x => x.key === key)) continue;
+    out.push({ key, label });
+  }
+  return out.length ? out : null;
+}
+
+async function loadGroups() {
+  let saved = null;
+  try {
+    const doc = await db.collection(ROOT).doc('config').get();
+    saved = doc.exists ? cleanGroups(doc.data().groups) : null;
+  } catch (e) { saved = null; }
+  setGroups(saved || DEFAULT_GROUPS.map(g => ({ ...g })));
+  return groupList;
+}
+
+function renderGroupPickers() {
+  for (const id of GROUP_SELECTS) {
+    const sel = document.getElementById(id);
+    if (!sel) continue;
+    const keep = sel.value;
+    sel.innerHTML = groupList.map(g => `<option value="${esc(g.key)}">${esc(g.label)}</option>`).join('');
+    if (groupList.some(g => g.key === keep)) sel.value = keep;
+  }
+  renderGroupRows();
+}
 
 // ---- Fee rates ----
 // The rate list is data, not code: admin edits it in Fees > Kadar Yuran and it is saved under
@@ -760,6 +860,7 @@ if (window.matchMedia) window.matchMedia('(prefers-color-scheme: dark)').addEven
 });
 
 async function init() {
+  await loadGroups();
   await loadFeeOptions();
   const badge = document.getElementById('envBadge');
   if (badge) {
@@ -852,7 +953,7 @@ async function coachRegister(force) {
 // The coach page header and the report card signature both read the name the admin
 // registered for this age group, so nobody has to type it in.
 async function setCoachHeader(group) {
-  document.getElementById('coachGroupDisplay').textContent = group;
+  document.getElementById('coachGroupDisplay').textContent = groupLabel(group);
   const reg = await coachRegister();
   document.getElementById('coachNameDisplay').textContent = reg[group] ? '  ·  ' + reg[group] : '  ·  coach not set';
 }
@@ -883,6 +984,7 @@ async function adminLogin() {
     document.getElementById('loginView').classList.add('hidden');
     document.getElementById('adminView').classList.remove('hidden');
     syncTopActions();
+    await loadGroups();
     await loadFeeOptions();
     loadAdminPlayers();
   } else {
@@ -923,6 +1025,7 @@ function showAdminTab(tab) {
 
   if (tab === 'players') {
     document.getElementById('adminPlayers').classList.remove('hidden');
+    renderGroupRows();
     loadAdminPlayers();
   } else if (tab === 'byAge') {
     document.getElementById('adminByAge').classList.remove('hidden');
@@ -978,7 +1081,7 @@ let reportMode = 'general';
 
 async function loadAdminPlayers() {
   const group = document.getElementById('adminAgeGroup').value;
-  document.getElementById('resetGroupLabel').textContent = group;
+  document.getElementById('resetGroupLabel').textContent = groupLabel(group);
   const snapshot = await db.collection(ROOT).doc('players').collection(group).where('active', '==', true).get();
   
   feePending = {};
@@ -1073,6 +1176,97 @@ async function savePlayerFee(group, playerId) {
   }
   await db.collection(ROOT).doc('players').collection(group).doc(playerId).update({ fee: fee });
   alert('Player fee saved!');
+}
+
+// ---- Group editor (Players tab) ----
+// Like the fee rates: the rows on screen are the working copy and Firestore only changes on Save Groups,
+// so a half-typed list never reaches the pickers.
+const GROUP_RECORD_NAMES = { players: 'player', attendance: 'rekod kehadiran', assessments: 'penilaian', payments: 'rekod bayaran' };
+
+function readGroupInputs() {
+  return [...document.querySelectorAll('#groupRows .group-row')].map(row => ({
+    label: row.querySelector('.group-label').value.trim(),
+    key: row.querySelector('.group-key').textContent.trim().toUpperCase(),
+  }));
+}
+
+function renderGroupRows() {
+  const box = document.getElementById('groupRows');
+  if (!box) return;
+  box.innerHTML = '';
+  groupList.forEach((g, i) => {
+    const row = document.createElement('div');
+    row.className = 'group-row';
+    row.style.cssText = 'display:flex;gap:8px;align-items:center;margin-bottom:6px;';
+    row.innerHTML = `<input type="text" class="group-label" value="${esc(g.label)}" maxlength="24" placeholder="Nama kumpulan" style="flex:1;min-width:150px;margin:0;">
+      <span class="group-key" style="flex:0 0 90px;text-align:center;font-weight:700;color:var(--gold);">${esc(g.key)}</span>
+      <button class="btn-danger" style="font-size:12px;padding:4px 10px;margin:0;" onclick="removeGroup(${i})">Buang</button>`;
+    box.appendChild(row);
+  });
+}
+
+function addGroup() {
+  const el = document.getElementById('newGroupLabel');
+  const label = el.value.trim();
+  if (!label) { alert('Taip nama kumpulan dulu, contoh "U18 Girls".'); return; }
+  const key = keyFromLabel(label);
+  if (!key) { alert('Nama tu tak boleh jadi kod rekod. Guna huruf dan nombor, contoh "U18 Girls" atau "AKADEMI".'); return; }
+  const cur = readGroupInputs();
+  if (cur.some(g => g.key === key)) {
+    alert('Kod ' + key + ' sudah ada dalam senarai. Tukar nama sikit, contoh "U18 Girls".');
+    return;
+  }
+  cur.push({ key, label });
+  setGroups(cur);
+  el.value = '';
+  document.getElementById('groupStatus').textContent = 'Ditambah — tekan Save Groups untuk simpan.';
+}
+
+// Deleting a group only hides it: the attendance, assessment and fee documents that name it would stay
+// behind with nowhere to be read, so a group with any record left in it cannot be removed.
+async function groupRecordCount(key) {
+  const [players, att, ass, pay] = await Promise.all([
+    db.collection(ROOT).doc('players').collection(key).get(),
+    db.collection(ROOT).doc('attendanceRecords').collection('records').where('group', '==', key).get(),
+    db.collection(ROOT).doc('assessments').collection('records').where('group', '==', key).get(),
+    db.collection(ROOT).doc('feePayments').collection('records').where('group', '==', key).get(),
+  ]);
+  return { players: players.size, attendance: att.size, assessments: ass.size, payments: pay.size };
+}
+
+async function removeGroup(i) {
+  const cur = readGroupInputs();
+  const g = cur[i];
+  if (!g) return;
+  if (cur.length <= 1) { alert('Sekurang-kurangnya satu kumpulan diperlukan.'); return; }
+  const status = document.getElementById('groupStatus');
+  status.textContent = 'Semak rekod ' + g.label + '…';
+  const counts = await groupRecordCount(g.key);
+  const stuck = Object.keys(counts).filter(k => counts[k] > 0);
+  if (stuck.length) {
+    status.textContent = '';
+    alert('Tak boleh buang ' + g.label + ' — masih ada rekod:\n' +
+      stuck.map(k => '· ' + GROUP_RECORD_NAMES[k] + ': ' + counts[k]).join('\n') +
+      '\n\nKeluarkan player / padamkan rekod tu dulu, baru buang kumpulannya.');
+    return;
+  }
+  cur.splice(i, 1);
+  setGroups(cur);
+  status.textContent = g.label + ' dibuang dari senarai — tekan Save Groups untuk simpan.';
+}
+
+async function saveGroups() {
+  const rows = readGroupInputs();
+  const list = cleanGroups(rows);
+  const status = document.getElementById('groupStatus');
+  if (!list || list.length !== rows.length) {
+    alert('Ada baris tak lengkap: setiap kumpulan perlu nama (tak kosong) dan kod huruf besar yang tak kembar.');
+    return;
+  }
+  await db.collection(ROOT).doc('config').set({ groups: list }, { merge: true });
+  setGroups(list);
+  status.textContent = 'Tersimpan — ' + list.map(g => g.label).join(', ');
+  loadAdminPlayers();
 }
 
 // ---- Fee rate editor (Fees tab) ----
@@ -1590,7 +1784,7 @@ async function loadByAgeView() {
         <td>${contactDisplay}</td>
         <td>${player.position || '-'}</td>
         <td>${player.fee || '-'}</td>
-        <td>${player.ageGroup}</td>
+        <td>${groupLabel(player.ageGroup)}</td>
       `;
       tbody.appendChild(tr);
     });
@@ -2613,7 +2807,7 @@ function renderAssessForm(notes, focus, reco, editing, coachName) {
   const rubricLabel = assessMeta.rubricKey === 'gk' ? 'Goalkeeper' : 'Outfield';
   let html = `<div style="border:1px solid var(--line-strong);border-radius:8px;padding:16px;background:var(--panel-bg);">`;
   html += `<div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:10px;align-items:center;margin-bottom:10px;">`;
-  html += `<div><b style="color:var(--white);font-size:1.1rem;">${esc(assessMeta.playerName)}</b> <span style="color:var(--gray);">· ${assessMeta.group} · ${assessMeta.monthKey} · ${rubricLabel} criteria</span>${editing ? ' <span style="color:var(--ok);font-size:12px;">· editing saved</span>' : ''}</div>`;
+  html += `<div><b style="color:var(--white);font-size:1.1rem;">${esc(assessMeta.playerName)}</b> <span style="color:var(--gray);">· ${groupLabel(assessMeta.group)} · ${assessMeta.monthKey} · ${rubricLabel} criteria</span>${editing ? ' <span style="color:var(--ok);font-size:12px;">· editing saved</span>' : ''}</div>`;
   html += `<div class="comp-box"><div class="big comp-big"></div><div class="band comp-band"></div></div>`;
   html += `</div>`;
   if (!assessMeta.positionSet) html += `<p style="color:var(--warn);font-size:12px;margin-bottom:10px;">⚠ Position not set for this player — using the Outfield criteria. Ask admin to set it in the Players tab if they are a goalkeeper.</p>`;
@@ -2633,7 +2827,7 @@ function renderAssessForm(notes, focus, reco, editing, coachName) {
   html += `<textarea class="assess-notes" placeholder="Strengths / observations" style="width:100%;min-height:60px;margin-bottom:8px;">${esc(notes)}</textarea>`;
   html += `<textarea class="assess-focus" placeholder="Focus area for next cycle" style="width:100%;min-height:48px;margin-bottom:8px;">${esc(focus)}</textarea>`;
   html += `<textarea class="assess-reco" placeholder="Recommendations" style="width:100%;min-height:48px;margin-bottom:12px;">${esc(reco)}</textarea>`;
-  html += `<div style="color:var(--gray);font-size:12px;margin-bottom:14px;">Report card signature: <b style="color:var(--muted-text);">${esc(coachName || 'Coach, SACFC U16 Girls')}</b>${coachName ? '' : ' <span style="color:var(--warn);">— set the coach name for ' + esc(assessMeta.group) + ' in the Coaches tab</span>'}</div>`;
+  html += `<div style="color:var(--gray);font-size:12px;margin-bottom:14px;">Report card signature: <b style="color:var(--muted-text);">${esc(coachName || 'Coach, SACFC U16 Girls')}</b>${coachName ? '' : ' <span style="color:var(--warn);">— set the coach name for ' + esc(groupLabel(assessMeta.group)) + ' in the Coaches tab</span>'}</div>`;
   html += `<div style="display:flex;gap:10px;justify-content:flex-end;flex-wrap:wrap;align-items:center;">`;
   html += `<button class="btn-secondary" onclick="copyLastAssess()">Copy last month</button>`;
   if (assessCtxName === 'admin') html += `<button class="btn-secondary" onclick="generateReportCard()">Download Report Card (PDF)</button>`;
@@ -2783,7 +2977,7 @@ async function drawReportCard(doc, card) {
   doc.setTextColor(...GOLD); doc.setFontSize(11);
   doc.text('Player Assessment Report', M + 92, 58);
   doc.setTextColor(235, 220, 220); doc.setFont('helvetica', 'normal'); doc.setFontSize(10);
-  doc.text(`${monthName} ${year}  ·  ${assessMeta.group}`, M + 92, 76);
+  doc.text(`${monthName} ${year}  ·  ${groupLabel(assessMeta.group)}`, M + 92, 76);
 
   // Player identity + profile grid
   y = 128;
@@ -2791,7 +2985,7 @@ async function drawReportCard(doc, card) {
   doc.text(player.name || assessMeta.playerName, M, y); y += 12;
 
   const rubricName = assessMeta.rubricKey === 'gk' ? 'Goalkeeper' : 'Outfield';
-  const profile = [['Team', assessMeta.group], ['Position', assessMeta.position || rubricName], ['Age', age === null ? '—' : String(age)],
+  const profile = [['Team', groupLabel(assessMeta.group)], ['Position', assessMeta.position || rubricName], ['Age', age === null ? '—' : String(age)],
     ['Criteria', rubricName], ['Coach', coachName || '—'], ['Cycle', `${monthName} ${year}`]];
   const boxH = 64, colW = CW / 3;
   doc.setFillColor(248, 246, 242); doc.setDrawColor(...LINE); doc.roundedRect(M, y, CW, boxH, 5, 5, 'FD');
@@ -3020,7 +3214,7 @@ async function loadCoachRegister() {
   const reg = snap.exists ? snap.data() : {};
   document.getElementById('coachRegisterList').innerHTML = AGE_GROUPS.map(g => `
     <div class="player-row">
-      <span class="player-name">${g}</span>
+      <span class="player-name">${groupLabel(g)}</span>
       <input type="text" data-coachgroup="${g}" value="${esc(reg[g] || '')}" placeholder="Coach name" style="flex:1;min-width:180px;">
     </div>`).join('');
   refreshCoachCodeStatus();
@@ -3167,7 +3361,7 @@ async function generateReport() {
   reportRows = rows;
   reportMeta = { month: month, year: year, group: group };
   reportTotalPaid = totalPaid;
-  reportHeader = `<h4>Report ${month}/${year} - ${group}</h4>`;
+  reportHeader = `<h4>Report ${month}/${year} - ${groupLabel(group)}</h4>`;
   reportSort = { col: -1, dir: 1 };
   document.getElementById('reportExportBar').classList.remove('hidden');
   setReportAudience('parents');

@@ -33,7 +33,7 @@
   - IC matching is by digit-only comparison (180612-10-5634 == 180612105634) so dashes don't matter.
   - Crest is rebuilt here by circular-cropping logo.jpg on a canvas (same-origin over https) so no giant base64 is duplicated.
 -->
-<title>Parent Report Portal - SACFC U16 Girls v1.0.0</title>
+<title>Parent Report Portal - SACFC U16 Girls v1.2.0</title>
 <style>
 * { margin: 0; padding: 0; box-sizing: border-box; }
 :root {
@@ -254,7 +254,37 @@ function resolveEnv() {
 const ENV = resolveEnv();
 const ROOT = ENV === 'prod' ? 'saca_gu16' : 'saca_gu16_stg';
 
-const AGE_GROUPS = ['U16'];
+// ---- Age groups ----
+// The admin manages the list in the main app (Players > Kumpulan) and it is saved under
+// <ROOT>/config.groups. This portal only reads it — lazily, on the first search of the session — so a new
+// category is available to parents the moment it is saved, without redeploying this file. If the read fails
+// the built-in list below is used, which always contains the group the app shipped with.
+const DEFAULT_GROUPS = [{ key: 'U16', label: 'U16' }];
+let groupList = DEFAULT_GROUPS.map(g => ({ ...g }));
+let AGE_GROUPS = groupList.map(g => g.key);
+let groupsLoaded = false;
+
+function groupLabel(key) {
+  const hit = groupList.find(g => g.key === key);
+  return hit ? hit.label : (key || '');
+}
+
+async function loadGroups() {
+  if (groupsLoaded) return groupList;
+  try {
+    const doc = await db.collection(ROOT).doc('config').get();
+    const raw = doc.exists && Array.isArray(doc.data().groups) ? doc.data().groups : [];
+    const out = [];
+    for (const g of raw) {
+      const key = String((g && g.key) || '').trim().toUpperCase();
+      const label = String((g && g.label) || '').trim();
+      if (/^[A-Z][A-Z0-9]{1,7}$/.test(key) && label && !out.some(x => x.key === key)) out.push({ key, label });
+    }
+    if (out.length) { groupList = out; AGE_GROUPS = out.map(g => g.key); }
+    groupsLoaded = true;
+  } catch (e) { /* keep the built-in list; the search itself will report the real error */ }
+  return groupList;
+}
 const MONTH_NAMES = ['','January','February','March','April','May','June','July','August','September','October','November','December'];
 
 // ---- Light / dark theme ----
@@ -393,14 +423,14 @@ async function drawReportCard(doc, card) {
   doc.setTextColor(...GOLD); doc.setFontSize(11);
   doc.text('Player Assessment Report', M + 92, 58);
   doc.setTextColor(235, 220, 220); doc.setFont('helvetica', 'normal'); doc.setFontSize(10);
-  doc.text(`${monthName} ${year}  ·  ${assessMeta.group}`, M + 92, 76);
+  doc.text(`${monthName} ${year}  ·  ${groupLabel(assessMeta.group)}`, M + 92, 76);
 
   y = 128;
   doc.setTextColor(...INK); doc.setFont('helvetica', 'bold'); doc.setFontSize(17);
   doc.text(player.name || assessMeta.playerName, M, y); y += 12;
 
   const rubricName = assessMeta.rubricKey === 'gk' ? 'Goalkeeper' : 'Outfield';
-  const profile = [['Team', assessMeta.group], ['Position', assessMeta.position || rubricName], ['Age', age === null ? '—' : String(age)],
+  const profile = [['Team', groupLabel(assessMeta.group)], ['Position', assessMeta.position || rubricName], ['Age', age === null ? '—' : String(age)],
     ['Criteria', rubricName], ['Coach', coachName || '—'], ['Cycle', `${monthName} ${year}`]];
   const boxH = 64, colW = CW / 3;
   doc.setFillColor(248, 246, 242); doc.setDrawColor(...LINE); doc.roundedRect(M, y, CW, boxH, 5, 5, 'FD');
@@ -544,6 +574,7 @@ async function searchChild() {
   const btn = document.getElementById('searchBtn');
   btn.disabled = true;
   setMsg('searchMsg', 'info', 'Searching…');
+  await loadGroups();   // picks up a category admin added after this file was deployed
   try {
     // Load active players per group, match by digit-only IC. Only the matched child is ever shown.
     const matches = [];
@@ -563,7 +594,7 @@ async function searchChild() {
     const list = document.getElementById('matchList');
     matches.forEach(m => {
       const b = document.createElement('button');
-      b.textContent = `${m.name} · ${m.group}`;
+      b.textContent = `${m.name} · ${groupLabel(m.group)}`;
       b.onclick = () => openChild(m);
       list.appendChild(b);
     });
@@ -583,7 +614,7 @@ async function openChild(child) {
   document.getElementById('rvName').textContent = child.name;
   const pos = child.position || 'Outfield';
   document.getElementById('rvBadges').innerHTML =
-    `<span class="pill">${child.group}</span>` +
+    `<span class="pill">${groupLabel(child.group)}</span>` +
     `<span class="pill">${pos === 'GK' ? 'GK' : 'Outfield'}</span>` +
     (age !== null ? `<span class="pill">Age ${age}</span>` : '');
   document.getElementById('rvMeta').textContent = `IC No.: ${child.ic || '—'}`;
