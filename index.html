@@ -6,6 +6,13 @@
 <link rel="icon" type="image/png" href="favicon.png">
 <link rel="apple-touch-icon" href="favicon.png">
 <!--
+  v1.3.1 (2026-12-31) - Settings tab wording and tab strip layout.
+  - Every label, button and sentence inside Settings is now English, matching the rest of the app, and
+    re-worded properly: Age Groups, Fee Rates, Access & Security (Coach Access Code + Admin Password) and
+    Danger Zone. The alerts and status lines those buttons produce follow the same wording.
+  - The admin tab strip fits on one row on a desktop again (tighter tab padding, no wrapping). On a phone
+    the tabs still share the rows the way they did.
+
   v1.3.0 (2026-12-31) - admin tetapan ada tab sendiri.
   - New "Settings" tab in the admin area. Four things that used to be scattered across the working tabs live
     here now: Kumpulan (Age Groups) out of Players, Kadar Yuran (Fee Rates) out of Fees, the Coach Access
@@ -196,7 +203,7 @@
   - "View Details (Table)" toggle — Excel-style table view
   - "By Age" view — players grouped by actual age from IC (tab currently hidden)
 -->
-<title>Player Management - SACFC U16 Girls v1.3.0</title>
+<title>Player Management - SACFC U16 Girls v1.3.1</title>
 <style>
 * { margin: 0; padding: 0; box-sizing: border-box; }
 :root {
@@ -281,7 +288,7 @@ tr:hover td { background: var(--tint-gold); }
 .site-footer { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; border-top: 1px solid var(--line-faint); padding-top: 22px; margin-top: 25px; font-size: 0.78rem; color: var(--gray); }
 .site-footer .gold { color: var(--gold-ink); }
 .tabs { display: flex; gap: 5px; row-gap: 8px; flex-wrap: wrap; margin-bottom: 20px; }
-.tab { padding: 10px 20px; cursor: pointer; border: 1px solid var(--line-2); background: var(--dark-2); color: var(--gray-light); border-radius: 4px 4px 0 0; font-weight: 700; }
+.tab { padding: 10px 14px; font-size: 15px; white-space: nowrap; cursor: pointer; border: 1px solid var(--line-2); background: var(--dark-2); color: var(--gray-light); border-radius: 4px 4px 0 0; font-weight: 700; }
 .tab.active { background: var(--gold); color: var(--on-gold); border-color: var(--gold); }
 hr { border: none; border-top: 1px solid var(--line); }
 #batchAddBox { background: var(--dark-2) !important; border: 1px solid var(--line-2); }
@@ -360,7 +367,7 @@ html[data-theme="dark"] .theme-switch .knob { left: 30px; }
       <h2>Player Management System</h2>
     </div>
   </div>
-  <p style="color:var(--gray);font-size:12px;margin-bottom:20px;">Version 1.3.0 <span id="envBadge"></span></p>
+  <p style="color:var(--gray);font-size:12px;margin-bottom:20px;">Version 1.3.1 <span id="envBadge"></span></p>
 
   <div id="loginView">
     <h3>Admin Login</h3>
@@ -606,30 +613,30 @@ html[data-theme="dark"] .theme-switch .knob { left: 30px; }
     </div>
     <div id="adminSettings" class="hidden">
       <h3>Settings</h3>
-      <p style="color:var(--gray);font-size:13px;margin-bottom:16px;">Semua tetapan yang dulu berselerak dalam tab lain ada di sini. Tiada apa berubah sebelum kau tekan butang simpan.</p>
+      <p style="color:var(--gray);font-size:13px;margin-bottom:16px;">The club-wide controls, kept out of the working tabs. Nothing is saved until you press the save button in each panel.</p>
       <div id="groupBox" style="margin:18px 0;padding:14px;border:1px solid var(--border);border-radius:8px;">
-        <h4 style="margin-bottom:4px;">Kumpulan (Age Groups)</h4>
-        <p style="color:var(--gray);font-size:12px;margin-bottom:10px;">Tambah, buang atau tukar nama kumpulan sendiri — tak perlu sentuh kod. <b>Nama</b> = yang semua orang nampak. <b>Kod</b> = nama fail dalam rekod, jadi dia tak boleh ditukar bila dah ada data.</p>
+        <h4 style="margin-bottom:4px;">Age Groups</h4>
+        <p style="color:var(--gray);font-size:12px;margin-bottom:10px;">Add, rename or remove an age group here — no code change and no redeploy is needed. The <b>name</b> is what everyone sees in the pickers, reports and report cards. The <b>code</b> is how the group is stored against every attendance, assessment and payment record, so it cannot be changed once the group has records.</p>
         <div style="display:flex;gap:8px;align-items:center;margin-bottom:4px;color:var(--gray);font-size:11px;letter-spacing:.5px;">
-          <span style="flex:1;min-width:150px;">NAMA KUMPULAN</span><span style="flex:0 0 90px;text-align:center;">KOD</span><span style="width:64px;"></span>
+          <span style="flex:1;min-width:150px;">GROUP NAME</span><span style="flex:0 0 90px;text-align:center;">CODE</span><span style="width:64px;"></span>
         </div>
         <div id="groupRows"></div>
         <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:10px;">
-          <input type="text" id="newGroupLabel" placeholder="Nama kumpulan baru, contoh U18 Girls" maxlength="24" style="flex:1;min-width:200px;margin:0;">
-          <button class="btn-secondary" onclick="addGroup()">+ Tambah</button>
+          <input type="text" id="newGroupLabel" placeholder="New group name, e.g. U18 Girls" maxlength="24" style="flex:1;min-width:200px;margin:0;">
+          <button class="btn-secondary" onclick="addGroup()">+ Add group</button>
         </div>
         <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:10px;">
           <button class="btn-success" onclick="saveGroups()">Save Groups</button>
           <span id="groupStatus" style="color:var(--gray);font-size:12px;"></span>
         </div>
-        <p style="color:var(--gray);font-size:12px;margin-top:8px;">Kumpulan yang masih ada player, kehadiran, penilaian atau bayaran <b>tak boleh dibuang</b> — rekod itu akan hilang dari paparan. Pindahkan player dulu guna <b>Transfer Selected Players</b>.</p>
+        <p style="color:var(--gray);font-size:12px;margin-top:8px;">A group that still has players, attendance, assessments or payments <b>cannot be removed</b> — those records would no longer appear anywhere in the app. Transfer its players out first, using <b>Transfer Selected Players</b> in the Players tab.</p>
       </div>
       <div id="feeRatesBox" style="margin:14px 0;padding:14px;border:1px solid var(--border);border-radius:8px;">
-        <h4 style="margin-bottom:4px;">Kadar Yuran (Fee Rates)</h4>
-        <p style="color:var(--gray);font-size:12px;margin-bottom:10px;">Senarai harga yang muncul kat dropdown player. Tambah, buang atau tukar nombor sendiri — tak perlu sentuh kod. Guna format <b>RM</b> + nombor (contoh RM130), atau <b>Scholarship</b> untuk RM0.</p>
+        <h4 style="margin-bottom:4px;">Fee Rates</h4>
+        <p style="color:var(--gray);font-size:12px;margin-bottom:10px;">The amounts offered in each player’s fee dropdown. Add, rename or delete a rate here — no code change is needed. Use <b>RM</b> followed by a number (e.g. RM130), or <b>Scholarship</b> for RM0.</p>
         <div id="feeRateRows"></div>
         <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:10px;">
-          <button class="btn-secondary" onclick="addFeeRate()">+ Tambah kadar</button>
+          <button class="btn-secondary" onclick="addFeeRate()">+ Add rate</button>
           <button class="btn-success" onclick="saveFeeRates()">Save Rates</button>
           <span id="feeRateStatus" style="color:var(--gray);font-size:12px;"></span>
         </div>
@@ -637,44 +644,44 @@ html[data-theme="dark"] .theme-switch .knob { left: 30px; }
         <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
           <select id="feeRateGroup" style="margin:0;flex:0 0 130px;"></select>
           <select id="applyFeeRate" style="margin:0;"></select>
-          <button class="btn-primary" onclick="applyFeeRateToAll()">Kenakan ke semua player</button>
+          <button class="btn-primary" onclick="applyFeeRateToAll()">Apply to all players</button>
           <span id="applyFeeStatus" style="color:var(--gray);font-size:12px;"></span>
         </div>
-        <p style="color:var(--gray);font-size:12px;margin-top:6px;">Set yuran semua player aktif dalam kumpulan yang dipilih di baris ini. Rekod bayaran bulan lama <b>tak berubah</b> — hanya yuran semasa player.</p>
+        <p style="color:var(--gray);font-size:12px;margin-top:6px;">Sets the fee for every active player in the group chosen on this row. Payment records from earlier months are <b>not</b> changed — only each player’s current fee.</p>
       </div>
       <div style="margin:18px 0;padding:14px;border:1px solid var(--border);border-radius:8px;">
-        <h4 style="margin-bottom:4px;">Akses &amp; Keselamatan</h4>
-        <p style="color:var(--gray);font-size:12px;margin-bottom:12px;">Kod untuk page coach, dan password untuk login admin.</p>
+        <h4 style="margin-bottom:4px;">Access &amp; Security</h4>
+        <p style="color:var(--gray);font-size:12px;margin-bottom:12px;">The code coaches use on the Coach page, and the password used to sign in as admin.</p>
         <div style="display:flex;flex-wrap:wrap;gap:24px;">
           <div style="flex:1;min-width:260px;">
-            <b style="font-size:13px;">Kod Akses Coach</b>
-            <p style="color:var(--gray);font-size:12px;margin:4px 0 8px;">Kod yang coach perlu taip untuk buka page coach. Biarkan kosong untuk tutup akses coach.</p>
+            <b style="font-size:13px;">Coach Access Code</b>
+            <p style="color:var(--gray);font-size:12px;margin:4px 0 8px;">The code a coach must enter to open the Coach page. Leave it empty to switch coach access off.</p>
             <div style="display:flex;gap:8px;align-items:center;">
-              <input type="text" id="coachCodeSetting" placeholder="Kod baru" style="flex:1;min-width:140px;margin:0;">
+              <input type="text" id="coachCodeSetting" placeholder="New code" style="flex:1;min-width:140px;margin:0;">
               <button class="btn-success" onclick="saveCoachCode()" style="margin:0;">Save Code</button>
             </div>
             <p id="coachCodeStatus" style="color:var(--gray);font-size:12px;margin-top:8px;"></p>
           </div>
           <div style="flex:1;min-width:260px;">
-            <b style="font-size:13px;">Password Admin</b>
-            <p style="color:var(--gray);font-size:12px;margin:4px 0 8px;">Password login admin. Taip dua kali supaya tak tersilap, minimum 4 aksara.</p>
+            <b style="font-size:13px;">Admin Password</b>
+            <p style="color:var(--gray);font-size:12px;margin:4px 0 8px;">Changes the admin sign-in password. Enter it twice to avoid a typing mistake; 4 characters minimum.</p>
             <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
-              <input type="password" id="newAdminPassword" placeholder="Password baru" autocomplete="new-password" style="flex:1;min-width:130px;margin:0;">
-              <input type="password" id="newAdminPassword2" placeholder="Taip sekali lagi" autocomplete="new-password" style="flex:1;min-width:130px;margin:0;">
-              <button class="btn-success" onclick="saveAdminPassword()" style="margin:0;">Simpan Password</button>
+              <input type="password" id="newAdminPassword" placeholder="New password" autocomplete="new-password" style="flex:1;min-width:130px;margin:0;">
+              <input type="password" id="newAdminPassword2" placeholder="Re-enter password" autocomplete="new-password" style="flex:1;min-width:130px;margin:0;">
+              <button class="btn-success" onclick="saveAdminPassword()" style="margin:0;">Save Password</button>
             </div>
             <p id="pwdStatus" style="color:var(--gray);font-size:12px;margin-top:8px;"></p>
           </div>
         </div>
       </div>
       <div style="margin:18px 0;padding:14px;border:1px solid var(--border);border-radius:8px;">
-        <h4 style="margin-bottom:4px;">Zon Bahaya</h4>
-        <p style="color:var(--gray);font-size:12px;margin-bottom:10px;">Benda ni tak boleh undo. Rekod kehadiran dan bayaran bulan lama kekal — yang dibuang hanya senarai player aktif.</p>
+        <h4 style="margin-bottom:4px;">Danger Zone</h4>
+        <p style="color:var(--gray);font-size:12px;margin-bottom:10px;">This cannot be undone. Attendance history and past payment records are kept — only the active player list of the chosen group is removed.</p>
         <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
           <select id="resetGroupPicker" style="margin:0;flex:0 0 150px;"></select>
-          <button class="btn-danger" style="margin:0;" onclick="resetAgeGroupData()">Buang SEMUA player aktif dalam kumpulan ini</button>
+          <button class="btn-danger" style="margin:0;" onclick="resetAgeGroupData()">Remove all active players in this group</button>
         </div>
-        <p style="color:var(--gray);font-size:12px;margin-top:6px;">Kau akan disuruh taip password admin dulu sebelum ia jalan.</p>
+        <p style="color:var(--gray);font-size:12px;margin-top:6px;">You will be asked to enter the admin password before anything is removed.</p>
       </div>
     </div>
   </div>
@@ -1223,10 +1230,10 @@ async function savePlayerFee(group, playerId) {
   alert('Player fee saved!');
 }
 
-// ---- Group editor (Players tab) ----
+// ---- Group editor (Settings tab) ----
 // Like the fee rates: the rows on screen are the working copy and Firestore only changes on Save Groups,
 // so a half-typed list never reaches the pickers.
-const GROUP_RECORD_NAMES = { players: 'player', attendance: 'rekod kehadiran', assessments: 'penilaian', payments: 'rekod bayaran' };
+const GROUP_RECORD_NAMES = { players: 'players', attendance: 'attendance records', assessments: 'assessments', payments: 'payment records' };
 
 function readGroupInputs() {
   return [...document.querySelectorAll('#groupRows .group-row')].map(row => ({
@@ -1243,9 +1250,9 @@ function renderGroupRows() {
     const row = document.createElement('div');
     row.className = 'group-row';
     row.style.cssText = 'display:flex;gap:8px;align-items:center;margin-bottom:6px;';
-    row.innerHTML = `<input type="text" class="group-label" value="${esc(g.label)}" maxlength="24" placeholder="Nama kumpulan" style="flex:1;min-width:150px;margin:0;">
+    row.innerHTML = `<input type="text" class="group-label" value="${esc(g.label)}" maxlength="24" placeholder="Group name" style="flex:1;min-width:150px;margin:0;">
       <span class="group-key" style="flex:0 0 90px;text-align:center;font-weight:700;color:var(--gold);">${esc(g.key)}</span>
-      <button class="btn-danger" style="font-size:12px;padding:4px 10px;margin:0;" onclick="removeGroup(${i})">Buang</button>`;
+      <button class="btn-danger" style="font-size:12px;padding:4px 10px;margin:0;" onclick="removeGroup(${i})">Remove</button>`;
     box.appendChild(row);
   });
 }
@@ -1253,18 +1260,18 @@ function renderGroupRows() {
 function addGroup() {
   const el = document.getElementById('newGroupLabel');
   const label = el.value.trim();
-  if (!label) { alert('Taip nama kumpulan dulu, contoh "U18 Girls".'); return; }
+  if (!label) { alert('Enter a group name first, e.g. "U18 Girls".'); return; }
   const key = keyFromLabel(label);
-  if (!key) { alert('Nama tu tak boleh jadi kod rekod. Guna huruf dan nombor, contoh "U18 Girls" atau "AKADEMI".'); return; }
+  if (!key) { alert('That name cannot be used as a record code. Use letters and numbers, e.g. "U18 Girls" or "AKADEMI".'); return; }
   const cur = readGroupInputs();
   if (cur.some(g => g.key === key)) {
-    alert('Kod ' + key + ' sudah ada dalam senarai. Tukar nama sikit, contoh "U18 Girls".');
+    alert('The code ' + key + ' is already in the list. Adjust the name slightly, e.g. "U18 Girls".');
     return;
   }
   cur.push({ key, label });
   setGroups(cur);
   el.value = '';
-  document.getElementById('groupStatus').textContent = 'Ditambah — tekan Save Groups untuk simpan.';
+  document.getElementById('groupStatus').textContent = 'Added — press Save Groups to store it.';
 }
 
 // Deleting a group only hides it: the attendance, assessment and fee documents that name it would stay
@@ -1283,21 +1290,21 @@ async function removeGroup(i) {
   const cur = readGroupInputs();
   const g = cur[i];
   if (!g) return;
-  if (cur.length <= 1) { alert('Sekurang-kurangnya satu kumpulan diperlukan.'); return; }
+  if (cur.length <= 1) { alert('At least one group is required.'); return; }
   const status = document.getElementById('groupStatus');
-  status.textContent = 'Semak rekod ' + g.label + '…';
+  status.textContent = 'Checking records for ' + g.label + '…';
   const counts = await groupRecordCount(g.key);
   const stuck = Object.keys(counts).filter(k => counts[k] > 0);
   if (stuck.length) {
     status.textContent = '';
-    alert('Tak boleh buang ' + g.label + ' — masih ada rekod:\n' +
+    alert('Cannot remove ' + g.label + ' — these records still exist:\n' +
       stuck.map(k => '· ' + GROUP_RECORD_NAMES[k] + ': ' + counts[k]).join('\n') +
-      '\n\nKeluarkan player / padamkan rekod tu dulu, baru buang kumpulannya.');
+      '\n\nMove the players out or delete those records first, then remove the group.');
     return;
   }
   cur.splice(i, 1);
   setGroups(cur);
-  status.textContent = g.label + ' dibuang dari senarai — tekan Save Groups untuk simpan.';
+  status.textContent = g.label + ' removed from the list — press Save Groups to store it.';
 }
 
 async function saveGroups() {
@@ -1305,12 +1312,12 @@ async function saveGroups() {
   const list = cleanGroups(rows);
   const status = document.getElementById('groupStatus');
   if (!list || list.length !== rows.length) {
-    alert('Ada baris tak lengkap: setiap kumpulan perlu nama (tak kosong) dan kod huruf besar yang tak kembar.');
+    alert('Some rows are incomplete: every group needs a name, and an uppercase code that no other row uses.');
     return;
   }
   await db.collection(ROOT).doc('config').set({ groups: list }, { merge: true });
   setGroups(list);
-  status.textContent = 'Tersimpan — ' + list.map(g => g.label).join(', ');
+  status.textContent = 'Saved — ' + list.map(g => g.label).join(', ');
   loadAdminPlayers();
 }
 
@@ -1329,7 +1336,7 @@ function renderFeeRates() {
     row.style.cssText = 'display:flex;gap:8px;align-items:center;margin-bottom:6px;';
     row.innerHTML = `<input type="text" class="fee-rate-input" value="${esc(label)}" placeholder="RM130" style="flex:0 0 180px;margin:0;">
       <span style="color:var(--gray);font-size:12px;">${esc(label)} = RM${feeValue(label)}</span>
-      <button class="btn-danger" style="font-size:12px;padding:4px 10px;margin:0;" onclick="removeFeeRate(${i})">Buang</button>`;
+      <button class="btn-danger" style="font-size:12px;padding:4px 10px;margin:0;" onclick="removeFeeRate(${i})">Remove</button>`;
     box.appendChild(row);
   });
   const sel = document.getElementById('applyFeeRate');
@@ -1355,19 +1362,19 @@ function removeFeeRate(i) {
 async function saveFeeRates() {
   const list = readFeeRateInputs();
   if (!list.length) {
-    alert('Sekurang-kurangnya satu kadar diperlukan.');
+    alert('At least one rate is required.');
     return;
   }
   const bad = list.filter(l => l !== 'Scholarship' && !/^RM\s?\d+(\.\d{1,2})?$/i.test(l));
   if (bad.length) {
-    alert('Format tak sah: ' + bad.join(', ') + '\nGuna RM + nombor (contoh RM130) atau "Scholarship".');
+    alert('Invalid format: ' + bad.join(', ') + '\nUse RM followed by a number (e.g. RM130), or "Scholarship".');
     return;
   }
   const uniq = [...new Set(list)];
   await db.collection(ROOT).doc('config').set({ feeOptions: uniq }, { merge: true });
   feeOptions = uniq;
   renderFeeRates();
-  document.getElementById('feeRateStatus').textContent = 'Tersimpan — ' + uniq.join(', ');
+  document.getElementById('feeRateStatus').textContent = 'Saved — ' + uniq.join(', ');
   loadAdminPlayers();
 }
 
@@ -1375,7 +1382,7 @@ async function applyFeeRateToAll() {
   const group = document.getElementById('feeRateGroup').value;
   const rate = document.getElementById('applyFeeRate').value;
   if (!rate) return;
-  if (!confirm('Tukar yuran SEMUA player aktif ' + groupLabel(group) + ' kepada ' + rate + '? Rekod bayaran bulan lama tidak berubah.')) return;
+  if (!confirm('Change the fee for EVERY active player in ' + groupLabel(group) + ' to ' + rate + '? Payment records from earlier months are not changed.')) return;
 
   const snap = await db.collection(ROOT).doc('players').collection(group).where('active', '==', true).get();
   const batch = db.batch();
@@ -1384,11 +1391,11 @@ async function applyFeeRateToAll() {
     if ((d.data().fee || '') !== rate) { batch.update(d.ref, { fee: rate }); changed++; }
   });
   if (!changed) {
-    alert('Semua player ' + groupLabel(group) + ' sudah pakai ' + rate + '.');
+    alert('Every active player in ' + groupLabel(group) + ' already uses ' + rate + '.');
     return;
   }
   await batch.commit();
-  document.getElementById('applyFeeStatus').textContent = changed + ' player → ' + rate;
+  document.getElementById('applyFeeStatus').textContent = changed + ' player(s) → ' + rate;
   loadAdminPlayers();
 }
 
@@ -1490,12 +1497,12 @@ async function saveCoachCode() {
 async function saveAdminPassword() {
   const a = document.getElementById('newAdminPassword').value;
   const b = document.getElementById('newAdminPassword2').value;
-  if (a.length < 4) { alert('Password terlalu pendek — minimum 4 aksara.'); return; }
-  if (a !== b) { alert('Taip password yang sama dua kali.'); return; }
+  if (a.length < 4) { alert('That password is too short — 4 characters minimum.'); return; }
+  if (a !== b) { alert('Enter the same password twice.'); return; }
   await db.collection(ROOT).doc('config').set({ adminPassword: a }, { merge: true });
   document.getElementById('newAdminPassword').value = '';
   document.getElementById('newAdminPassword2').value = '';
-  document.getElementById('pwdStatus').textContent = 'Password admin disimpan. Guna password baru bila login seterusnya.';
+  document.getElementById('pwdStatus').textContent = 'Admin password saved. Use the new password at the next sign-in.';
   setTimeout(() => { document.getElementById('pwdStatus').textContent = ''; }, 8000);
 }
 
